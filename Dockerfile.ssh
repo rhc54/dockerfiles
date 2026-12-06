@@ -40,6 +40,45 @@ RUN dnf -y update && \
     bzip2 bzip2-devel rpm-build libffi-devel vim && \
     dnf clean all
 
+# ------------------------------------------------------------
+# GNU Autotools at the versions PMIx and PRRTE release tarballs are
+# made with: the m4/autoconf/automake/libtool_dist_version fields of
+# their VERSION files. The distro packages above are older, so these
+# are built from source into /usr/local, which comes ahead of /usr in
+# PATH. Order matters: autoconf needs m4, automake needs autoconf, and
+# libtool is configured last. Each tarball is checked against the
+# SHA-256 of the release, whose GNU signature was verified when the
+# sums were recorded here.
+# The new aclocal searches /usr/local/share/aclocal only, so point it
+# at the system directory as well for macros such as pkg.m4.
+# ------------------------------------------------------------
+ARG M4_VERSION=1.4.21
+ARG M4_SHA256=f25c6ab51548a73a75558742fb031e0625d6485fe5f9155949d6486a2408ab66
+ARG AUTOCONF_VERSION=2.73
+ARG AUTOCONF_SHA256=9fd672b1c8425fac2fa67fa0477b990987268b90ff36d5f016dae57be0d6b52e
+ARG AUTOMAKE_VERSION=1.19
+ARG AUTOMAKE_SHA256=e3e2c2e3abf37898138db5b6c1d1dc35c9160c5978be7947d2c741705251d445
+ARG LIBTOOL_VERSION=2.6.2
+ARG LIBTOOL_SHA256=2ef1067c16c97db930fd740cc9bc3d3ba9a583804ae5ac42cc3e8719e49e191e
+
+RUN mkdir -p /tmp/autotools && cd /tmp/autotools && \
+    for pkg in m4:${M4_VERSION}:${M4_SHA256} \
+               autoconf:${AUTOCONF_VERSION}:${AUTOCONF_SHA256} \
+               automake:${AUTOMAKE_VERSION}:${AUTOMAKE_SHA256} \
+               libtool:${LIBTOOL_VERSION}:${LIBTOOL_SHA256}; do \
+        name=${pkg%%:*}; rest=${pkg#*:}; ver=${rest%%:*}; sum=${rest#*:}; \
+        wget -q https://ftp.gnu.org/gnu/${name}/${name}-${ver}.tar.xz && \
+        echo "${sum}  ${name}-${ver}.tar.xz" | sha256sum -c - && \
+        tar xf ${name}-${ver}.tar.xz && \
+        (cd ${name}-${ver} && ./configure --prefix=/usr/local > /dev/null && \
+         make -j$(nproc) > /dev/null && make install > /dev/null) || exit 1; \
+        hash -r; \
+    done && \
+    echo /usr/share/aclocal > /usr/local/share/aclocal/dirlist && \
+    cd / && rm -rf /tmp/autotools && \
+    m4 --version | head -1 && autoconf --version | head -1 && \
+    automake --version | head -1 && libtoolize --version | head -1
+
 RUN wget https://www.python.org/ftp/python/3.14.3/Python-3.14.3.tgz && \
     tar xvf Python-3.14.3.tgz && \
     cd Python-3.14.3 && \
@@ -135,7 +174,7 @@ USER root
 ENV PRTE_MCA_prte_default_hostfile=/opt/hpc/etc/hostfile.txt
 ENV OMPI_MCA_btl_tcp_if_include=eth0
 ENV PRTE_MCA_oob_tcp_if_include=eth0
-ENV PMIX_MCA_ptl_tcp_if_include=eth0
+ENV PMIX_MCA_ptl_base_if_include=lo,eth0
 ENV PATH=$PATH:/opt/hpc/local/hwloc/bin
 ENV PYTHONPATH=:/usr/local/bin
 # Need to do this so that the 'mpiuser' can have them too, not just root
